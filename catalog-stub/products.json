@@ -1,0 +1,7 @@
+[
+  { "id": 1, "sku": "shared-starter", "name": "Shared Starter", "monthlyPriceCents": 599, "allowedTerms": [1, 12, 36], "maxQuantity": 1 },
+  { "id": 2, "sku": "shared-unlimited", "name": "Shared Unlimited", "monthlyPriceCents": 1099, "allowedTerms": [1, 12, 36], "maxQuantity": 1 },
+  { "id": 3, "sku": "vps-basic", "name": "VPS Basic", "monthlyPriceCents": 1500, "allowedTerms": [1, 12, 24], "maxQuantity": 5 },
+  { "id": 4, "sku": "mailbox", "name": "Email Mailbox", "monthlyPriceCents": 199, "allowedTerms": [1, 12], "maxQuantity": 50 },
+  { "id": 5, "sku": "ssl-cert", "name": "SSL Certificate", "monthlyPriceCents": 125, "allowedTerms": [12, 24], "maxQuantity": 10 }
+]

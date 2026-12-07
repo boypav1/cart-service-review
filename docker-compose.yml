@@ -1,0 +1,57 @@
+name: cart-review
+
+# docker compose up         start everything (first run builds the image and seeds the database)
+# docker compose down -v    stop and throw the database away; the next `up` seeds it again
+# Host ports can be changed with CART_PORT, CATALOG_PORT, MYSQL_PORT and DEBUG_PORT.
+
+services:
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: cart
+    ports:
+      - '${MYSQL_PORT:-3307}:3306'
+    volumes:
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # TCP on purpose: during the first start MySQL runs the init scripts on a socket-only server.
+      test: ['CMD', 'mysqladmin', 'ping', '-h', '127.0.0.1', '-uroot', '-proot']
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  catalog-service:
+    image: node:20-alpine
+    working_dir: /catalog
+    command: ['node', 'server.js']
+    environment:
+      PORT: 3002
+    ports:
+      - '${CATALOG_PORT:-3102}:3002'
+    volumes:
+      - ./catalog-stub:/catalog:ro
+
+  cart-service:
+    build: .
+    environment:
+      PORT: 3001
+      DB_HOST: mysql
+      DB_USER: root
+      DB_PASSWORD: root
+      DB_NAME: cart
+      DB_LOGGING: 'true'
+      CATALOG_SERVICE_URL: http://catalog-service:3002
+      LOCAL_ACCOUNT_ID: 1001
+    ports:
+      - '${CART_PORT:-3100}:3001'
+      - '${DEBUG_PORT:-9229}:9229'
+    volumes:
+      # Edits to src/ restart the service inside the container.
+      - ./src:/app/src
+    depends_on:
+      mysql:
+        condition: service_healthy
+      catalog-service:
+        condition: service_started
+    restart: on-failure

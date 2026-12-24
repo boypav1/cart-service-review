@@ -1,10 +1,12 @@
 import { inject, injectable } from 'inversify'
+import _ from 'lodash'
 
 import { ICatalogClient } from '../clients/CatalogClient'
 import { IRepositories, IUnitOfWork } from '../db/UnitOfWork'
 import { Cart } from '../entities/Cart'
 import { types } from '../inject-types'
 import { IAddItemRequest } from '../models/dto'
+import { NotFoundError } from '../models/errors'
 import { ICartPricingService } from './CartPricingService'
 
 export interface ICartService {
@@ -12,6 +14,18 @@ export interface ICartService {
   getCurrentCart(accountId: number): Promise<Cart>
   /** `cart` is the caller's open cart, as resolved by CartAccessMiddleware. */
   addItem(cart: Cart, request: IAddItemRequest): Promise<Cart>
+  updateItem(cart: Cart, itemId: number, changes: IUpdateItemRequest): Promise<Cart>
+  updateItems(cart: Cart, updates: IBulkItemUpdate[]): Promise<Cart>
+  removeItem(cart: Cart, itemId: number): Promise<Cart>
+}
+
+export interface IUpdateItemRequest {
+  quantity?: number
+  termMonths?: number
+}
+
+export interface IBulkItemUpdate extends IUpdateItemRequest {
+  id: number
 }
 
 @injectable()
@@ -49,6 +63,45 @@ export class CartService implements ICartService {
       })
       await repos.cartItems.save(item)
       await this.recalculate(repos, cart.id)
+    })
+
+    return this.getCurrentCart(cart.accountId)
+  }
+
+  async updateItem(cart: Cart, itemId: number, changes: IUpdateItemRequest): Promise<Cart> {
+    const item = await this.uow.cartItems.findOne({ where: { id: itemId } })
+    if (!item) {
+      throw new NotFoundError(`Cart item ${itemId} not found`)
+    }
+
+    const product = await this.catalogClient.getProduct(item.productId)
+    Object.assign(item, changes)
+
+    if (changes.quantity) {
+      item.unitPriceCents = product.monthlyPriceCents
+      item.lineTotalCents = this.pricing.priceLine(product, item.quantity, item.termMonths)
+    }
+
+    await this.uow.cartItems.save(item)
+    const items = cart.items.map(line => (line.id === item.id ? item : line))
+    const subtotalCents = this.pricing.sumLines(items)
+    await this.uow.carts.update({ id: cart.id }, { subtotalCents })
+
+    return this.getCurrentCart(cart.accountId)
+  }
+
+  async updateItems(cart: Cart, updates: IBulkItemUpdate[]): Promise<Cart> {
+    for (const update of updates) {
+      await this.updateItem(cart, update.id, _.omit(update, 'id'))
+    }
+
+    return this.getCurrentCart(cart.accountId)
+  }
+
+  async removeItem(cart: Cart, itemId: number): Promise<Cart> {
+    await this.uow.transaction(async (repo) => {
+      await this.uow.cartItems.delete({ id: itemId })
+      await this.recalculate(this.uow, cart.id)
     })
 
     return this.getCurrentCart(cart.accountId)
